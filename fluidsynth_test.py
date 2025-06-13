@@ -1,6 +1,7 @@
-#  jack_audio_player/test.py
+#  jack_audio_player/fluidsynth_test.py
 #
 #  Copyright 2025 liyang <liyang@veronica>
+#
 import os, sys
 import numpy as np
 from time import sleep
@@ -26,4 +27,4 @@ if __name__ == "__main__":
 		sleep(0.25)
 
 
-#  end jack_audio_player/test.py
+#  end jack_audio_player/fluidsynth_test.py

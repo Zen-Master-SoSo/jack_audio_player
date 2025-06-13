@@ -1,21 +1,20 @@
 #  jack_audio_player/__init__.py
 #
 #  Copyright 2025 liyang <liyang@veronica>
-import sys, jack, queue
-import numpy as np
+import sys, queue, logging
 from math import floor
+import jack
+import numpy as np
+import soundfile as sf
 
 
 class JackAudioPlayer:
 
-	BUFFER_SIZE	= 20
+	BUFFER_SIZE	= 50
 
-	def __init__(self, client_name='jack_player', auto_connect=True):
+	def __init__(self, client_name = 'jack_player', auto_connect = True):
 		self.client_name = client_name
 		self.client = jack.Client(self.client_name, no_start_server=True)
-		print(f"Connected samplerate = {self.client.samplerate}, blocksize = {self.client.blocksize}")
-		# self.client.set_blocksize_callback(self.blocksize_callback)
-		# self.client.set_samplerate_callback(self.samplerate_callback)
 		self.client.set_shutdown_callback(self.shutdown_callback)
 		self.client.set_xrun_callback(self.xrun_callback)
 		self.client.set_process_callback(self.process_callback)
@@ -23,10 +22,8 @@ class JackAudioPlayer:
 		self.client.get_ports()
 		self.client.outports.register('left')
 		self.client.outports.register('right')
-		# Setup thread, queue
-		self.q = queue.Queue(maxsize=self.BUFFER_SIZE)
+		self.q = queue.Queue(maxsize = self.BUFFER_SIZE)
 		self.native_dtype = np.dtype('float32')
-		# Auto-connect out ports
 		if auto_connect:
 			self.auto_connect()
 		self._playing = False
@@ -39,13 +36,27 @@ class JackAudioPlayer:
 
 	def auto_connect(self):
 		target_ports = self.client.get_ports(is_physical=True, is_input=True, is_audio=True)
-		if len(self.client.outports) == 1 and len(target_ports) > 1:
-			# Connect mono file to stereo output
-			self.client.outports[0].connect(target_ports[0])
-			self.client.outports[0].connect(target_ports[1])
-		else:
-			for source, target in zip(self.client.outports, target_ports):
-				source.connect(target)
+		for source, target in zip(self.client.outports, target_ports):
+			source.connect(target)
+
+	def play_file(self, filename):
+		timeout = self.client.blocksize * self.BUFFER_SIZE / self.client.samplerate
+		with sf.SoundFile(filename) as soundfile:
+			if soundfile.channels == 1:
+				block_generator = soundfile.blocks(blocksize = self.client.blocksize,
+					dtype = self.native_dtype, fill_value = 0)
+				for data in block_generator:
+					self.q.put((data, data), timeout = timeout)
+			else:
+				block_generator = soundfile.blocks(blocksize = self.client.blocksize,
+					dtype = self.native_dtype, fill_value = 0)
+				for data in block_generator:
+					stereo_data = np.hsplit(data, 2)
+					self.q.put((
+						stereo_data[0].reshape(self.client.blocksize),
+						stereo_data[1].reshape(self.client.blocksize)
+					), timeout = timeout)
+			self._playing = True
 
 	def play_native_stereo(self, left, right):
 		if len(left) != len(right):
@@ -87,7 +98,7 @@ class JackAudioPlayer:
 		except Exception as e:
 			self.stop_callback(str(e))
 
-	def stop_callback(self, msg=None):
+	def stop_callback(self, msg = None):
 		if msg is not None:
 			print('There was an error: ' + msg, file=sys.stderr)
 		self.zero_ports()
@@ -101,20 +112,6 @@ class JackAudioPlayer:
 	def playing(self):
 		return self._playing
 
-	def blocksize_callback(self, blocksize):
-		"""
-		The argument blocksize is the new buffer size. The callback is supposed to
-		raise CallbackExit on error.
-		"""
-		self.stop_callback('Blocksize changed')
-
-	def samplerate_callback(self, samplerate):
-		"""
-		The argument samplerate is the new engine sample rate. The callback is supposed
-		to raise CallbackExit on error.
-		"""
-		self.stop_callback('Sample rate changed')
-
 	def shutdown_callback(self, status, reason):
 		"""
 		The argument status is of type jack.Status.
@@ -126,12 +123,10 @@ class JackAudioPlayer:
 		The callback argument is the delay in microseconds due to the most recent XRUN
 		occurrence. The callback is supposed to raise CallbackExit on error.
 		"""
-		#logging.debug('xrun: delayed %.2f microseconds' % delayed_usecs)
 		pass
 
-	def pad(self, arr, width):
-		_npads = width - len(arr)
-		return np.pad(arr, pad_width=_npads, mode='constant', constant_values=0)[_npads:]
+	def pad(self, ar, chunk_len):
+		return np.concatenate((ar, np.zeros(chunk_len - len(ar), dtype = self.native_dtype)))
 
 	def int16_to_native(self, ar):
 		scaled = ar / 32768
