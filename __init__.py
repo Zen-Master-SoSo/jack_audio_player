@@ -1,7 +1,7 @@
 #  jack_audio_player/__init__.py
 #
 #  Copyright 2025 liyang <liyang@veronica>
-import sys, queue, logging
+import sys, queue, threading, logging
 from math import floor
 import jack
 import numpy as np
@@ -44,54 +44,58 @@ class JackAudioPlayer:
 			source.connect(target)
 
 	def play_file(self, filename):
-		with sf.SoundFile(filename) as soundfile:
-			self.play_python_soundfile(soundfile)
+		soundfile = sf.SoundFile(filename)
+		self.play_python_soundfile(soundfile)
 
 	def play_python_soundfile(self, soundfile):
 		blocksize = self.client.blocksize
 		timeout = self.client.blocksize * self.BUFFER_SIZE / self.client.samplerate
 		self.__playing = True
-		if soundfile.channels == 1:
+		def __fill_buffer():
 			block_generator = soundfile.blocks(blocksize = blocksize,
 				dtype = self.__native_dtype, fill_value = 0)
-			for data in block_generator:
-				if not self.__playing: break
-				self.__q.put((data, data), timeout = timeout)
-		else:
-			block_generator = soundfile.blocks(blocksize = blocksize,
-				dtype = self.__native_dtype, fill_value = 0)
-			for data in block_generator:
-				if not self.__playing: break
-				stereo_data = np.hsplit(data, 2)
-				self.__q.put((
-					stereo_data[0].reshape(blocksize),
-					stereo_data[1].reshape(blocksize)
-				), timeout = timeout)
+			if soundfile.channels == 1:
+				for data in block_generator:
+					if soundfile.closed or not self.__playing: break
+					self.__q.put((data, data), timeout = timeout)
+			else:
+				for data in block_generator:
+					if soundfile.closed or not self.__playing: break
+					stereo_data = np.hsplit(data, 2)
+					self.__q.put((
+						stereo_data[0].reshape(blocksize),
+						stereo_data[1].reshape(blocksize)
+					), timeout = timeout)
+		threading.Thread(target = __fill_buffer, daemon = True).start()
 
 	def play_native_stereo(self, left, right):
 		if len(left) != len(right):
-			raise Exception("Both left and right channels must be the same length")
+			raise RuntimeError("Channels must be the same length")
 		chunk_len = self.client.blocksize
 		self.__playing = True
-		for start in range(0, len(left), chunk_len):
-			if not self.__playing: break
-			left_chunk = left[ start : start + chunk_len ]
-			right_chunk = right[ start : start + chunk_len ]
-			if len(left_chunk) < chunk_len:
-				left_chunk = self.pad(left_chunk, chunk_len)
-				right_chunk = self.pad(right_chunk, chunk_len)
-			self.__q.put( ( left_chunk, right_chunk ) )
+		def __fill_buffer():
+			for start in range(0, len(left), chunk_len):
+				if not self.__playing: break
+				left_chunk = left[ start : start + chunk_len ]
+				right_chunk = right[ start : start + chunk_len ]
+				if len(left_chunk) < chunk_len:
+					left_chunk = self.pad(left_chunk, chunk_len)
+					right_chunk = self.pad(right_chunk, chunk_len)
+				self.__q.put( ( left_chunk, right_chunk ) )
+		threading.Thread(target = __fill_buffer, daemon = True).start()
 
 	def play_native_interleaved(self, samples):
 		chunk_len = self.client.blocksize * 2
 		self.__playing = True
-		for start in range(0, len(samples), chunk_len):
-			if not self.__playing: break
-			chunk = samples[ start : start + chunk_len ]
-			if len(chunk) < chunk_len:
-				chunk = self.pad(chunk, chunk_len)
-			self.__q.put( ( chunk[::2], chunk[1::2] ) )
-			if not self.__playing: break
+		def __fill_buffer():
+			for start in range(0, len(samples), chunk_len):
+				if not self.__playing: break
+				chunk = samples[ start : start + chunk_len ]
+				if len(chunk) < chunk_len:
+					chunk = self.pad(chunk, chunk_len)
+				self.__q.put( ( chunk[::2], chunk[1::2] ) )
+				if not self.__playing: break
+		threading.Thread(target = __fill_buffer, daemon = True).start()
 
 	def play_int16_stereo(self, left, right):
 		return self.play_native_stereo(self.int16_to_native(left), self.int16_to_native(right))
@@ -101,7 +105,6 @@ class JackAudioPlayer:
 
 	def stop(self):
 		if self.__playing:
-			logging.debug('Stopping')
 			self.__real_process_callback = self.__stopping_callback
 
 	def __process_callback(self, frames):
