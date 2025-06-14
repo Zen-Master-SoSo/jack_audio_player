@@ -10,13 +10,14 @@ import soundfile as sf
 
 class JackAudioPlayer:
 
-	BUFFER_SIZE	= 100
+	BUFFER_SIZE	= 25
 
 	def __init__(self, client_name = 'jack_player', auto_connect = True):
 		self.client = jack.Client(client_name, no_start_server=True)
 		self.client.set_shutdown_callback(self.shutdown_callback)
 		self.client.set_xrun_callback(self.xrun_callback)
 		self.client.set_process_callback(self.__process_callback)
+		self.__real_process_callback = self.__play_callback
 		self.client.activate()
 		self.client.get_ports()
 		self.client.outports.register('left')
@@ -43,26 +44,29 @@ class JackAudioPlayer:
 			source.connect(target)
 
 	def play_file(self, filename):
+		with sf.SoundFile(filename) as soundfile:
+			self.play_python_soundfile(soundfile)
+
+	def play_python_soundfile(self, soundfile):
 		blocksize = self.client.blocksize
 		timeout = self.client.blocksize * self.BUFFER_SIZE / self.client.samplerate
 		self.__playing = True
-		with sf.SoundFile(filename) as soundfile:
-			if soundfile.channels == 1:
-				block_generator = soundfile.blocks(blocksize = blocksize,
-					dtype = self.__native_dtype, fill_value = 0)
-				for data in block_generator:
-					self.__q.put((data, data), timeout = timeout)
-					if not self.__playing: break
-			else:
-				block_generator = soundfile.blocks(blocksize = blocksize,
-					dtype = self.__native_dtype, fill_value = 0)
-				for data in block_generator:
-					stereo_data = np.hsplit(data, 2)
-					self.__q.put((
-						stereo_data[0].reshape(blocksize),
-						stereo_data[1].reshape(blocksize)
-					), timeout = timeout)
-					if not self.__playing: break
+		if soundfile.channels == 1:
+			block_generator = soundfile.blocks(blocksize = blocksize,
+				dtype = self.__native_dtype, fill_value = 0)
+			for data in block_generator:
+				if not self.__playing: break
+				self.__q.put((data, data), timeout = timeout)
+		else:
+			block_generator = soundfile.blocks(blocksize = blocksize,
+				dtype = self.__native_dtype, fill_value = 0)
+			for data in block_generator:
+				if not self.__playing: break
+				stereo_data = np.hsplit(data, 2)
+				self.__q.put((
+					stereo_data[0].reshape(blocksize),
+					stereo_data[1].reshape(blocksize)
+				), timeout = timeout)
 
 	def play_native_stereo(self, left, right):
 		if len(left) != len(right):
@@ -70,6 +74,7 @@ class JackAudioPlayer:
 		chunk_len = self.client.blocksize
 		self.__playing = True
 		for start in range(0, len(left), chunk_len):
+			if not self.__playing: break
 			left_chunk = left[ start : start + chunk_len ]
 			right_chunk = right[ start : start + chunk_len ]
 			if len(left_chunk) < chunk_len:
@@ -81,6 +86,7 @@ class JackAudioPlayer:
 		chunk_len = self.client.blocksize * 2
 		self.__playing = True
 		for start in range(0, len(samples), chunk_len):
+			if not self.__playing: break
 			chunk = samples[ start : start + chunk_len ]
 			if len(chunk) < chunk_len:
 				chunk = self.pad(chunk, chunk_len)
@@ -96,30 +102,40 @@ class JackAudioPlayer:
 	def stop(self):
 		if self.__playing:
 			logging.debug('Stopping')
-		self.__playing = False
+			self.__real_process_callback = self.__stopping_callback
 
 	def __process_callback(self, frames):
+		self.__real_process_callback(frames)
+
+	def __play_callback(self, frames):
 		try:
 			stereo_samples = self.__q.get_nowait()
+		except queue.Empty:
+			self.__zero_ports()
+		except Exception as e:
+			self.__callback_exit(str(e))
+		else:
 			for samples, port in zip(stereo_samples, self.client.outports):
 				a = port.get_array()
 				a[:] = samples
+
+	def __stopping_callback(self, frames):
+		try:
+			while self.__q.get_nowait():
+				pass
 		except queue.Empty:
 			self.__zero_ports()
-			self.__playing = False
-		except Exception as e:
-			self.__stop_callback(str(e))
+			self.__real_process_callback = self.__play_callback
 
-	def __stop_callback(self, msg = None):
-		if msg is not None:
-			print('There was an error: ' + msg, file=sys.stderr)
+	def __callback_exit(self, msg):
+		logging.error(msg)
 		self.__zero_ports()
-		self.__playing = False
 		raise jack.CallbackExit
 
 	def __zero_ports(self):
 		for port in self.client.outports:
 			port.get_array().fill(0)
+		self.__playing = False
 
 	def playing(self):
 		return self.__playing
@@ -128,7 +144,7 @@ class JackAudioPlayer:
 		"""
 		The argument status is of type jack.Status.
 		"""
-		self.__stop_callback('Server shutdown!')
+		self.__callback_exit('Server shutdown!')
 
 	def xrun_callback(self, delayed_usecs):
 		"""
