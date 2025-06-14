@@ -151,7 +151,6 @@ class JackAudioPlayer:
 		The callback argument is the delay in microseconds due to the most recent XRUN
 		occurrence. The callback is supposed to raise CallbackExit on error.
 		"""
-		pass
 
 	def pad(self, ar, chunk_len):
 		return np.concatenate((ar, np.zeros(chunk_len - len(ar), dtype = self.__native_dtype)))

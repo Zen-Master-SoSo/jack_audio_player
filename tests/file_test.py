@@ -26,7 +26,7 @@ if __name__ == "__main__":
 		'2-chan.wav'
 	]:
 		logging.debug('Playing %s', filename)
-		player.play_file(join(dirname(dirname(__file__)), 'res', filename))
+		player.play_file(join(dirname(__file__), 'res', filename))
 
 	for filename in [
 		'harley-stereo.wav',
@@ -37,7 +37,7 @@ if __name__ == "__main__":
 		logging.debug('Playing %s', filename)
 		t = Timer(2.0, stop)
 		t.start()
-		player.play_file(join(dirname(dirname(__file__)), 'res', filename))
+		player.play_file(join(dirname(__file__), 'res', filename))
 		while player.playing():
 			sleep(0.25)
 		sleep(0.5)
