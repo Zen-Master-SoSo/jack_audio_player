@@ -12,7 +12,7 @@ class JackAudioPlayer:
 
 	BUFFER_SIZE	= 25
 
-	def __init__(self, client_name = 'jack_player', auto_connect = True):
+	def __init__(self, client_name = 'jack_player', auto_connect = False):
 		self.client = jack.Client(client_name, no_start_server=True)
 		self.client.set_shutdown_callback(self.shutdown_callback)
 		self.client.set_xrun_callback(self.xrun_callback)
@@ -31,6 +31,10 @@ class JackAudioPlayer:
 	@property
 	def client_name(self):
 		return self.client.name
+
+	@property
+	def output_ports(self):
+		return self.client.outports
 
 	def __enter__(self):
 		return self

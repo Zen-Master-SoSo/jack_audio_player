@@ -14,7 +14,7 @@ if __name__ == "__main__":
 		level = logging.DEBUG,
 		format = "[%(filename)24s:%(lineno)4d] %(levelname)-8s %(message)s"
 	)
-	player = JackAudioPlayer()
+	player = JackAudioPlayer(auto_connect = True)
 	synth = JackFluidsynth()
 	sfid = synth.sfload(os.path.join(os.path.dirname(__file__), 'res', 'tiny-tim.sf2'))
 	synth.program_select(0, sfid, 0, 0)	# chan, sfid, bank, preset

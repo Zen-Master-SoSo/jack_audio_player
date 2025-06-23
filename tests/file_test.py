@@ -21,7 +21,7 @@ if __name__ == "__main__":
 		format = "[%(filename)24s:%(lineno)4d] %(levelname)-8s %(message)s"
 	)
 
-	player = JackAudioPlayer()
+	player = JackAudioPlayer(auto_connect = True)
 	for filename in [
 		'mono-16bit-int.wav',
 		'mono-32bit-float.wav',
