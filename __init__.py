@@ -13,6 +13,7 @@ class JackAudioPlayer:
 	BUFFER_SIZE	= 25
 
 	def __init__(self, client_name = 'jack_player', auto_connect = False):
+		self.__q = queue.Queue(maxsize = self.BUFFER_SIZE)
 		self.client = jack.Client(client_name, no_start_server=True)
 		self.client.set_shutdown_callback(self.shutdown_callback)
 		self.client.set_xrun_callback(self.xrun_callback)
@@ -22,7 +23,6 @@ class JackAudioPlayer:
 		self.client.get_ports()
 		self.client.outports.register('left')
 		self.client.outports.register('right')
-		self.__q = queue.Queue(maxsize = self.BUFFER_SIZE)
 		self.__native_dtype = np.dtype('float32')
 		if auto_connect:
 			self.auto_connect()
