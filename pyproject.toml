@@ -17,9 +17,6 @@ dependencies = [
 	"soundfile"
 ]
 
-[project.optional-dependencies]
-qt = ["PyQt5", "soso_qt_extras >= 1.1.0"]
-
 [project.urls]
 Home = "https://github.com/Zen-Master-SoSo/jack_audio_player"
 
