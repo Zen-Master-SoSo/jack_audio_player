@@ -1,6 +1,6 @@
 #  jack_audio_player/test.py
 #
-#  Copyright 2025 liyang <liyang@veronica>
+#  Copyright 2025 Leon Dionne <ldionne@dridesign.sh.cn>
 #
 import logging
 from os.path import dirname, join
