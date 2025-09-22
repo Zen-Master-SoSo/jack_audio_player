@@ -26,7 +26,7 @@ import jack
 import numpy as np
 import soundfile as sf
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 
 class JackAudioPlayer:
